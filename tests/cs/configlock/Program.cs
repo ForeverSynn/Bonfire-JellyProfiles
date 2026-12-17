@@ -589,6 +589,9 @@ Console.WriteLine("── Reads of the mapping list wait for the lock (r2-11-02)
     WaitsForLock("IsSubProfile", "IsSubProfile", new object[] { someone, cfg }, profilesCtl);
     WaitsForLock("OnboardingStepsFor (the first-profile step)", "OnboardingStepsFor", new object[] { someone, cfg }, profilesCtl);
     WaitsForLock("DescribeLibraryArtwork", "DescribeLibraryArtwork", new object[] { cfg, someone }, profilesCtl);
+    // The anonymous library-art image route walked the live row's artwork list unlocked.
+    WaitsForLock("LibraryArtModeOf (the library-art image route's lookup)", "LibraryArtModeOf",
+        new object[] { cfg, someone, Guid.NewGuid() }, profilesCtl);
     // The account-email routes' main-account check read the live list unlocked (r2-11-02c).
     WaitsForLock("RequireMainAccount (the email routes' main-account check)", "RequireMainAccount",
         new object[] { cfg, (Guid?)someone, null }, profilesCtl, instance: true);

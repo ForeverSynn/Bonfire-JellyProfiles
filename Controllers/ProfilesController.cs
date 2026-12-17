@@ -4038,9 +4038,8 @@ namespace Jellyfin.Profiles.Controllers
             // Serve only what the configuration says is in use. The ids are parsed as GUIDs
             // so they cannot carry a path, but a file left behind by an old choice should
             // not stay reachable either.
-            var mapping = FindMapping(profileId);
-            var entry = mapping?.LibraryArtwork?.FirstOrDefault(a => a.LibraryId == libraryId);
-            if (entry == null || LibraryArtworkModes.Normalize(entry.Mode) != LibraryArtworkModes.Custom)
+            var entryMode = LibraryArtModeOf(config, profileId, libraryId);
+            if (entryMode == null || LibraryArtworkModes.Normalize(entryMode) != LibraryArtworkModes.Custom)
             {
                 return NotFound();
             }
@@ -4093,6 +4092,21 @@ namespace Jellyfin.Profiles.Controllers
             => mode == LibraryArtworkModes.Custom
                 ? "/plugins/profiles/library-art/" + profileId + "/" + libraryId + "?v=" + DateTime.UtcNow.Ticks
                 : null;
+
+        /// <summary>
+        /// The stored mode of one library's artwork for a profile, or null when none is stored.
+        /// Read under <see cref="ConfigLock"/>: the row is the live one, and SetLibraryArtwork adds to
+        /// and removes from its list under the lock. Walked unlocked, a save landing mid-lookup threw
+        /// "Collection was modified" and the anonymous image route answered 500.
+        /// </summary>
+        internal static string? LibraryArtModeOf(PluginConfiguration config, Guid profileId, Guid libraryId)
+        {
+            lock (ConfigLock)
+            {
+                return config.Mappings.FirstOrDefault(m => m.ProfileUserId == profileId)?
+                    .LibraryArtwork?.FirstOrDefault(a => a.LibraryId == libraryId)?.Mode;
+            }
+        }
 
         private static IEnumerable<object> DescribeLibraryArtwork(PluginConfiguration config, Guid profileId)
         {
