@@ -87,7 +87,12 @@ namespace Jellyfin.Profiles.Mail
         internal static Task SendAsync(EmailSettings settings, string to, string subject, string body, CancellationToken cancellationToken = default)
             => Sender.SendAsync(settings, to, subject, body, cancellationToken);
 
-        /// <summary>A failure in words an administrator can act on.</summary>
+        /// <summary>
+        /// A failure in words an administrator can act on. The test route returns it, and the
+        /// dashboard shows a refusal by its code, not its words, so each sentence here needs a
+        /// rule of its own in <c>ErrorCodes</c> (#56: none had one, and every failed test read
+        /// "Couldn't save it."). A new or reworded sentence needs its rule changed with it.
+        /// </summary>
         internal static string Describe(Exception ex)
         {
             var inner = ex;

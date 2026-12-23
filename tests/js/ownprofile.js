@@ -1,4 +1,4 @@
-// A profile's own name and picture, for the person using it (P2-713).
+// A profile's own name and picture, for the person using it (P2-713), and its own PIN (#50).
 //
 // The server route (POST /me, tests/cs/selfedit) existed with no screen in front of it. This
 // runs the real client code against a stub DOM: where the screen is offered and to whom, what
@@ -143,6 +143,82 @@ ok('the name box is focused on a TV only',
     content.querySelector('#self-submit-btn').click();
     await settle();
     ok('an empty name sends nothing', !posts.some(p => /profiles\/me$/.test(p.url)));
+
+    console.log('\n-- Its own PIN (#50) -------------------------------------------');
+    // A profile with a PIN gets three PIN boxes and nothing else new. The PIN goes to
+    // /me/pin and never into /me, whose body is checked above to carry no PIN field.
+    const KIDPIN = Object.assign({}, KID, { hasPin: true });
+    const openPinForm = async () => {
+        PP._resumeState = { token: 'kid-token', userId: 'kid-id' };
+        PP.showOwnProfileForm(KIDPIN);
+        await settle();
+        posts.length = 0;
+    };
+    const typePins = (current, next, again) => {
+        content.querySelector('#jpf-self-pin-current').value = current;
+        content.querySelector('#jpf-self-pin-new').value = next;
+        content.querySelector('#jpf-self-pin-confirm').value = again;
+    };
+    const pinPosts = () => posts.filter(p => /plugins\/profiles\/me\/pin$/.test(p.url));
+    const mePosts = () => posts.filter(p => /plugins\/profiles\/me$/.test(p.url));
+
+    await openPinForm();
+    const pinFields = (content.innerHTML.match(/<(input|select|textarea)\b[^>]*>/g) || [])
+        .map(tag => (/\bid="([^"]*)"/.exec(tag) || [])[1] || tag);
+    const expected = ['self-name-input', 'self-profile-image-file', 'self-transparent-toggle', 'jpf-self-pin-current', 'jpf-self-pin-new', 'jpf-self-pin-confirm'];
+    ok('a profile with a PIN gets current, new and again, and no other field (' + pinFields.join(', ') + ')',
+        pinFields.length === expected.length && expected.every(f => pinFields.indexOf(f) !== -1));
+    ok('a profile without one gets no PIN boxes (checked above), so it cannot add one here', !/self-pin-/.test(html));
+
+    content.querySelector('#self-submit-btn').click();
+    await settle();
+    ok('left blank, the PIN is not sent', pinPosts().length === 0 && mePosts().length === 1);
+
+    await openPinForm();
+    typePins('8888', '4321', '4321');
+    content.querySelector('#self-submit-btn').click();
+    await settle();
+    const pinSent = pinPosts()[0];
+    ok('one POST to /me/pin with the current and new PIN', pinPosts().length === 1 && pinSent.body.currentPin === '8888' && pinSent.body.newPin === '4321'
+        && Object.keys(pinSent.body).length === 2, JSON.stringify(pinSent && pinSent.body));
+    ok('as the profile', pinSent && /kid-token/.test(JSON.stringify(pinSent.init.headers)) && !/main-token/.test(JSON.stringify(pinSent.init.headers)));
+    ok('the PIN goes first, then /me, which carries no PIN', mePosts().length === 1 && posts.indexOf(pinSent) < posts.indexOf(mePosts()[0])
+        && !Object.keys(mePosts()[0].body).some(k => /pin/i.test(k)), JSON.stringify(mePosts()[0] && mePosts()[0].body));
+
+    const refusedHere = async (current, next, again, says) => {
+        await openPinForm();
+        typePins(current, next, again);
+        content.querySelector('#self-submit-btn').click();
+        await settle();
+        return posts.length === 0 && content.querySelector('#self-error').textContent === says;
+    };
+    ok('new PINs that differ are caught before anything is sent', await refusedHere('8888', '4321', '4322', "The new PINs don't match."));
+    ok('so is a short one', await refusedHere('8888', '12', '12', 'Use 4 to 8 digits.'));
+    ok('and letters', await refusedHere('8888', '12ab', '12ab', 'A PIN can only contain digits.'));
+    ok('and a new PIN with no current one', await refusedHere('', '4321', '4321', 'Enter your current PIN.'));
+    ok('and a current PIN with no new one', await refusedHere('8888', '', '', 'Use 4 to 8 digits.'));
+
+    // A wrong current PIN: said in words, and the name in the same save is not sent.
+    const respondBefore = (url) => (/plugins\/profiles\/me\/pin$/.test(url)
+        ? { status: 400, body: 'Invalid PIN.', headers: { 'X-Bonfire-Error': 'pin_wrong' } }
+        : /form-options/.test(url) ? { status: 200, body: { avatars: { allowCustomUploads: true, avatars: [] } } }
+        : { status: 200, body: /list$/.test(url) ? [] : {} });
+    env.setRespond(respondBefore);
+    await openPinForm();
+    content.querySelector('#self-name-input').value = 'Renamed';
+    typePins('0000', '4321', '4321');
+    content.querySelector('#self-submit-btn').click();
+    await settle();
+    const pinErr = content.querySelector('#self-error');
+    ok('a wrong current PIN is shown in the screen', pinErr.style.display === 'block' && /PIN/.test(pinErr.textContent) && pinErr.textContent !== 'Invalid PIN.', pinErr.textContent);
+    ok('and the rename in the same save is not sent', mePosts().length === 0);
+    env.setRespond((url) => {
+        if (/plugins\/profiles\/form-options/.test(url)) {
+            return { status: 200, body: { avatars: { allowCustomUploads: library.allowCustomUploads, avatars: library.avatars } } };
+        }
+        if (/plugins\/profiles\/list$/.test(url)) return { status: 200, body: [] };
+        return { status: 200, body: {} };
+    });
 
     // A picture from the library, on a server limited to it.
     library = { allowCustomUploads: false, avatars: [{ id: 'a1', displayName: 'Fox', url: '/a1', thumbUrl: '/a1' }] };

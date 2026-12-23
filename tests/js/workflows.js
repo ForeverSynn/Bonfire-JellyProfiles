@@ -322,8 +322,12 @@ console.log('\n── ci.yml: the live job starts a real Jellyfin, pinned ──
     ok('both server lines are covered on both platforms (10.11.x and 12.x, Docker and Windows)',
        [docker, windows].every(list => list.some(e => /10\.11\./.test(e)) && list.some(e => /\b12\./.test(e))));
     // The checksum is checked, not just recorded.
+    // Found by the command itself, and it has to be there: a missing one is -1, not "after".
+    const unpack = live.indexOf('/c/Windows/System32/tar.exe -xf .live-dl/jellyfin.zip');
     ok('the Windows leg verifies the zip with sha256sum -c before unpacking it',
-       /sha256sum -c/.test(live) && live.indexOf('sha256sum -c') < live.indexOf('unzip'));
+       unpack !== -1 && live.indexOf('sha256sum -c') !== -1 && live.indexOf('sha256sum -c') < unpack);
+    // The Windows runner image has no unzip any more: both legs failed on it, exit 127.
+    ok('and unpacks it without unzip, which the Windows runner does not have', !/^\s*unzip\b/m.test(live));
     ok('the job installs the plugin build that ships and runs tests/live/smoke.sh with it',
        /tests\/live\/smoke\.sh --plugin bin\/Release\/net9\.0 --image/.test(live) && /tests\/live\/smoke\.sh --plugin bin\/Release\/net9\.0 --server/.test(live));
     ok('the job installs Node and both SDKs, because it builds both frameworks and runs inject.test.js',

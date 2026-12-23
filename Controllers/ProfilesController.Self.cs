@@ -53,7 +53,11 @@ namespace Jellyfin.Profiles.Controllers
             string? newUsername = null;
             if (request.ProfileName != null)
             {
-                var nameError = ValidateProfileName(request.ProfileName);
+                // The main account's name only for a rename: one a profile already has stays
+                // editable (see UpdateProfile).
+                var renamed = !string.Equals(mapping.ProfileName?.Trim(), request.ProfileName.Trim(), StringComparison.OrdinalIgnoreCase);
+                var nameError = ValidateProfileName(request.ProfileName)
+                    ?? (renamed ? ValidateNotMainAccountName(request.ProfileName, mainUser.Username) : null);
                 if (nameError != null) return BadRequest(nameError);
                 newName = request.ProfileName.Trim();
                 newUsername = $"{mainUser.Username}_{newName.Replace(" ", "")}";
@@ -75,12 +79,8 @@ namespace Jellyfin.Profiles.Controllers
             }
             if (newName != null)
             {
-                if (!string.Equals(currentName, newName, StringComparison.OrdinalIgnoreCase))
-                {
-                    var takenError = ValidateProfileNameFree(_userManager, newName, callerId.Value);
-                    if (takenError != null) return BadRequest(takenError);
-                }
-
+                // Another account's username is allowed (ProfileNameRewriter.ClashMarker); a name the
+                // household already has is not, and that is this check on the system username.
                 if (!string.Equals(user.Username, newUsername, StringComparison.OrdinalIgnoreCase)
                     && GetAllUsers().Any(u => u.Id != user.Id && string.Equals(u.Username, newUsername, StringComparison.OrdinalIgnoreCase)))
                 {
@@ -154,6 +154,89 @@ namespace Jellyfin.Profiles.Controllers
 
             if (renamedTo != null) BonfireCampground.RaiseRenamed(householdOf, callerId.Value, renamedTo);
 
+            return Ok();
+        }
+
+        /// <summary>
+        /// Changes the signed-in profile's own PIN, given the current one (issue #50). Only a PIN
+        /// the profile already has: adding one and taking one off stay with the main account, whose
+        /// <c>update</c> can also reset this one at any time.
+        /// <para>
+        /// The current PIN is asked for even though the caller is signed in as the profile. Being
+        /// signed in does not prove the PIN: a profile opened on the home network can skip it, and
+        /// a television left on the profile is open to whoever picks up the remote. Guesses count
+        /// against the same allowance as the switcher's, per address and per profile, so this is
+        /// not a second, unthrottled way to try PINs.
+        /// </para>
+        /// </summary>
+        [HttpPost("me/pin")]
+        [ProducesResponseType(StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+        public async Task<ActionResult> ChangeOwnPin([FromBody] ChangeOwnPinRequest request)
+        {
+            var callerId = GetCurrentUserId();
+            if (callerId == null) return Unauthorized();
+            if (request == null) return BadRequest("Missing request body.");
+
+            // A copy: read here, written below under the lock against the live row.
+            var config = ReadConfigSnapshot();
+            if (config == null) return BadRequest("Plugin configuration missing.");
+
+            // Exactly a sub-profile, as for /me. A main account has update and its own PIN rules.
+            var mapping = config.Mappings.FirstOrDefault(m => m.ProfileUserId == callerId.Value);
+            if (mapping == null || mapping.MasterUserId == Guid.Empty || mapping.MasterUserId == callerId.Value)
+                return Unauthorized("Only a profile can change its own PIN.");
+
+            if (string.IsNullOrEmpty(mapping.PinHash))
+                return BadRequest("This profile has no PIN. The main account can add one.");
+
+            // Checked before the current PIN, so a malformed new one spends no guess.
+            if (string.IsNullOrEmpty(request.NewPin) || !IsValidPin(request.NewPin))
+                return BadRequest("PIN code must be a numeric value between 4 and 8 digits.");
+
+            var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+            var rateLimitKey = $"{ip}_{callerId.Value}";
+            var limited = BeginPinAttempt(rateLimitKey, callerId.Value);
+            if (limited != null) return limited;
+
+            // The hash the PIN was checked against, and what it became if the check upgraded a
+            // legacy hash. The write below goes ahead only while the live row still holds one of
+            // them: a main account that reset this PIN meanwhile is not overwritten by a request
+            // that proved the old one.
+            var checkedHash = mapping.PinHash;
+            if (!VerifyPinAndUpgrade(request.CurrentPin, mapping))
+            {
+                LogRefusal("PIN change refused, wrong current PIN", callerId.Value);
+                return BadRequest("Invalid PIN.");
+            }
+            EndPinAttempt(rateLimitKey, callerId.Value);
+            var upgradedHash = mapping.PinHash;
+
+            // Hashed before the lock: PBKDF2 takes tens of milliseconds.
+            var newHash = HashPin(request.NewPin);
+            string name;
+            lock (ConfigLock)
+            {
+                var row = Plugin.Instance?.Configuration?.Mappings.FirstOrDefault(m => m.ProfileUserId == callerId.Value);
+                if (row == null) return NotFound("Profile not found.");
+                if (!string.Equals(row.PinHash, checkedHash, StringComparison.Ordinal)
+                    && !string.Equals(row.PinHash, upgradedHash, StringComparison.Ordinal))
+                {
+                    return BadRequest("Invalid PIN.");
+                }
+
+                row.PinHash = newHash;
+                name = row.ProfileName;
+                Plugin.Instance?.SaveConfiguration();
+            }
+
+            LogActivity(name + " changed its PIN", "PinChanged", callerId.Value);
+            // Another household that opened it with the old PIN is out (R-1302b), as when the main
+            // account changes it.
+            await SignOutAfterPinChangeAsync(callerId.Value).ConfigureAwait(false);
             return Ok();
         }
     }

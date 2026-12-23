@@ -70,6 +70,16 @@ code_wrong|That code isn't right
 code_expired|That code has expired
 code_missing|Send a code first
 email_send_failed|The email couldn't be sent
+mail_timeout|The mail server didn't answer in time
+mail_canceled|The request was cancelled before the email was sent
+mail_no_starttls|The mail server doesn't offer STARTTLS
+mail_recipient_refused|The mail server refused that address
+mail_starttls_required|The mail server wants an encrypted connection
+mail_login|The mail server didn't accept the username or password
+mail_unreachable|Couldn't reach the mail server
+mail_tls_failed|The secure connection failed
+email_invalid|That address isn't valid
+email_send_failed|The mail server refused the message
 email_settings_invalid|Port 465 isn't supported
 email_settings_invalid|The port must be between
 email_settings_invalid|Security must be 'starttls'

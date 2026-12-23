@@ -23,10 +23,15 @@ function ok(name, cond, detail) {
 const env = D.loadPlugin(SRC);
 const { PP, posts, settle, sandbox } = env;
 
-// What the server answers to the household's pending requests.
-const server = { requests: [] };
+// What the server answers to the household's pending requests, spelt the way the server
+// spells it: PascalCase, every property (#51). This file used to answer in camelCase, which
+// no server sends, and passed for 2.0 through 2.1.1 while the row read "undefined asked for
+// more time" and its answer went to limits/undefined/grant.
+const server = { requests: [], camel: false };
+const pascal = o => Object.keys(o).reduce((p, k) => { p[k.charAt(0).toUpperCase() + k.slice(1)] = o[k]; return p; }, {});
+const answer = () => (server.camel ? { requests: server.requests } : { Requests: server.requests.map(pascal) });
 env.setRespond(url => {
-    if (url === 'plugins/profiles/time-requests') return { status: 200, body: { requests: server.requests } };
+    if (url === 'plugins/profiles/time-requests') return { status: 200, body: answer() };
     return { status: 200, body: {} };
 });
 
@@ -90,6 +95,15 @@ async function draw(profiles, manage) {
     ok('which a remote can reach', /\bfocusable\b/.test(row.className));
     ok('it says who asked', /Kid asked for more time\./.test(row.innerHTML), row.innerHTML.slice(0, 200));
     ok('and when', /profiles-time-request-when/.test(row.innerHTML));
+    ok('the row carries the profile\'s id', row.attrs && row.attrs['data-id'] === 'kid', JSON.stringify(row.attrs));
+    ok('the name is never "undefined"', !/undefined/.test(row.innerHTML), row.innerHTML.slice(0, 200));
+
+    // A camelCase answer (the documented shape) is read too.
+    server.camel = true;
+    r = await draw([MAIN, asked('kid', 'Kid', '2030-01-09T19:00:00Z'), asked('kid2', 'Sam', '2030-01-09T19:05:00Z'), quiet]);
+    ok('a camelCase answer draws the same rows', r.box.children.length === 2 && /Kid asked for more time\./.test(r.box.children[0].innerHTML)
+       && r.box.children[0].attrs['data-id'] === 'kid');
+    server.camel = false;
 
     // Hostile names stay text.
     server.requests = [request('kid', '<img src=x onerror=alert(1)>', 240)];
@@ -126,7 +140,7 @@ async function draw(profiles, manage) {
     env.setRespond(url => (url === 'plugins/profiles/time-requests' ? { status: 500, body: {} } : { status: 200, body: {} }));
     r = await draw([MAIN, asked('kid', 'Kid', '2030-01-09T19:00:00Z')]);
     ok('a server error shows nothing and does not throw', r.box.children.length === 0 && r.box.style.display === 'none');
-    env.setRespond(url => (url === 'plugins/profiles/time-requests' ? { status: 200, body: { requests: server.requests } } : { status: 200, body: {} }));
+    env.setRespond(url => (url === 'plugins/profiles/time-requests' ? { status: 200, body: answer() } : { status: 200, body: {} }));
 
     console.log('\n── Opening one ──────────────────────────────────────────────────');
 

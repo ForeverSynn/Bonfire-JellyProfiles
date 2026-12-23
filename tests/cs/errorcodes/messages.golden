@@ -78,6 +78,7 @@ BadRequest|invalid_request|That theme isn't valid.
 BadRequest|invalid_request|The code is too long.
 BadRequest|invalid_request|The code must be at least {MinPanicCodeLength} characters.
 BadRequest|invalid_request|The library is full ({MaxLibraryAvatars} pictures). Remove one first.
+BadRequest|invalid_request|This profile has no PIN. The main account can add one.
 BadRequest|invalid_request|Those devices could not be merged.
 BadRequest|invalid_request|Unknown device.
 BadRequest|library_not_found|That library no longer exists.
@@ -141,12 +142,14 @@ TooManyAttempts|rate_limited|Too many failed PIN attempts.
 TooManyAttempts|rate_limited|Too many failed attempts.
 TooManyAttempts|rate_limited|serverToo many codes sent from this server.
 Unauthorized|admin_only|Only administrators can {action}.
+Unauthorized|forbidden|Only a profile can change its own PIN.
 Unauthorized|forbidden|Only a profile can change its own name and picture.
 Unauthorized|not_main_account|Only the main account can do that.
 Unauthorized|not_main_account|Only the master profile can change switcher preferences.
 Unauthorized|not_main_account|Only the master profile can delete devices.
 Unauthorized|not_main_account|Only the master profile can join Bonfire groups.
 Unauthorized|not_main_account|Only the master profile can manage Bonfire groups.
+Unauthorized|not_main_account|Only the master profile can manage devices.
 Unauthorized|not_main_account|Only the master profile can manage profiles.
 Unauthorized|not_main_account|Only the master profile can merge devices.
 Unauthorized|not_main_account|Only the master profile can rename devices.
