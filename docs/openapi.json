@@ -861,6 +861,68 @@
         }
       }
     },
+    "/me/pin": {
+      "post": {
+        "tags": [
+          "Profiles"
+        ],
+        "summary": "A profile changes its own PIN",
+        "operationId": "postMePin",
+        "description": "A profile changes its own PIN without the main PIN, giving the current one. Only a profile: a main account gets 403. There is no `profileId`. Only a PIN the profile already has can be changed; adding or removing one is the main account's, through `/update`. Wrong guesses count against the same limits as `/switch`. Devices another household opened the profile on with the old PIN are signed out.",
+        "x-bonfire-auth": "user",
+        "security": [
+          {
+            "MediaBrowser": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "currentPin": {
+                    "type": "string"
+                  },
+                  "newPin": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "currentPin",
+                  "newPin"
+                ]
+              },
+              "example": {
+                "currentPin": "1234",
+                "newPin": "5678"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The PIN is changed."
+          },
+          "400": {
+            "$ref": "#/components/responses/Refused"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
     "/delete": {
       "post": {
         "tags": [
@@ -1507,6 +1569,63 @@
                 "required": [
                   "fromDeviceId",
                   "intoDeviceId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/Refused"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/devices/not-same": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Say two look-alike devices are different",
+        "operationId": "postDevicesNotSame",
+        "description": "The answer no to a device's `looksLike`: `deviceId` is not asked about `otherDeviceId` again. Must be the main account and own both devices. 400 if either is unknown, they are the same, or one is not the caller's.",
+        "x-bonfire-auth": "user",
+        "security": [
+          {
+            "MediaBrowser": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/MasterPin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "deviceId": {
+                    "type": "string"
+                  },
+                  "otherDeviceId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "deviceId",
+                  "otherDeviceId"
                 ]
               }
             }

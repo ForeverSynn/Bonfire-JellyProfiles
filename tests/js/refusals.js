@@ -98,7 +98,9 @@ ok('and no map names a code the server never sends', stale.length === 0, stale.j
 
 // The client's own codes: the household pages reach all but the ones only the
 // administrator's page can (themes, fonts, logo, announcements, maintenance, mail settings).
-const ADMIN_ONLY = /^(theme_|font_|logo_|announcement_|maintenance_invalid|email_settings_invalid)/;
+// mail_ is a failed test email (#56): only POST /admin/email/test sends one, and it is the
+// administrator's. A household's own mail failures are email_send_failed, which stays theirs.
+const ADMIN_ONLY = /^(theme_|font_|logo_|announcement_|maintenance_invalid|email_settings_invalid|mail_)/;
 const hole = [...codes].filter(c => !EXEMPT[c] && !ADMIN_ONLY.test(c) && !(clientMap && clientMap[c]) && !['image_invalid'].includes(c));
 ok('a household screen has a sentence for every code it can meet', hole.length === 0, hole.join(', '));
 

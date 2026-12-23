@@ -19,10 +19,10 @@ Works with Jellyfin 10.11 and 12.0. Part of [Campground](https://github.com/AHou
 - **Shared Bonfires.** Link two accounts with a 6-character code so both households
   appear on one switcher.
 - **Avatars.** Thirty built in, plus any images you upload for the whole server.
-- **Themes.** Twelve looks for Bonfire's screens, including high contrast and two that match
+- **Themes.** Thirteen looks for Bonfire's screens, including high contrast and two that match
   Jellyfin's own light and dark themes. Each profile can have its own.
-- **Six languages.** English, Catalan, French, Polish, Spanish and Turkish, following the
-  language set in Jellyfin. [Add yours](Web/i18n/README.md).
+- **Eight languages.** English, Brazilian Portuguese, Catalan, French, German, Polish, Spanish
+  and Turkish, following the language set in Jellyfin. [Add yours](Web/i18n/README.md).
 
 ## Install
 
@@ -43,12 +43,15 @@ Nothing else to set up. If the switcher doesn't appear, see
 Jellyfin Media Player, LG webOS 4.5 and later, and Samsung Tizen
 ([one-time setup](docs/troubleshooting.md#samsung-tizen)).
 
+**Built in:** [Aster](https://astermediaplayer.com) has Bonfire built in on Apple, Android,
+Windows and Linux ([details](docs/clients.md#built-in)).
+
 **Profile sign-in:** Jellyfin for Android TV, Roku, Swiftfin, Findroid and Wholphin can
 list your profiles on their own sign-in screen ([setup](docs/clients.md#profile-sign-in)).
 Android TV is confirmed on hardware; the others are not yet.
 
-**Profile picker (beta):** Moonfin shows a Profiles folder on its home screen
-([how it works](docs/clients.md#profile-picker-beta)). It's off by default and may change when native support arrives.
+**Profile picker (beta):** the server can add a Profiles folder to Moonfin's home screen
+([how it works](docs/clients.md#profile-picker-beta)). This is Bonfire's own workaround, not a Moonfin feature, so report problems with it here. It's off by default.
 
 Details for every app, and what each can do, are in [Apps](docs/clients.md#what-each-app-can-do).
 

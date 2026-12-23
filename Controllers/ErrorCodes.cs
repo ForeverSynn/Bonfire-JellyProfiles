@@ -126,6 +126,20 @@ namespace Jellyfin.Profiles.Controllers
             ("That code has expired", "code_expired"),
             ("Send a code first", "code_missing"),
             ("The email couldn't be sent", "email_send_failed"),
+            // A failed test email (#56): Mailer.Describe's sentences, one code each. Before 2.1.4 none
+            // had a rule, so all of them were invalid_request, and the dashboard, which says a refusal
+            // by its code, said "Couldn't save it." for every one. Keep these in step with Describe;
+            // tests/cs/errorcodes runs Describe on each failure and fails an uncoded one.
+            ("The mail server didn't answer in time", "mail_timeout"),
+            ("The request was cancelled before the email was sent", "mail_canceled"),
+            ("The mail server doesn't offer STARTTLS", "mail_no_starttls"),
+            ("The mail server refused that address", "mail_recipient_refused"),
+            ("The mail server wants an encrypted connection", "mail_starttls_required"),
+            ("The mail server didn't accept the username or password", "mail_login"),
+            ("Couldn't reach the mail server", "mail_unreachable"),
+            ("The secure connection failed", "mail_tls_failed"),
+            ("That address isn't valid", "email_invalid"),
+            ("The mail server refused the message", "email_send_failed"),
             ("Port 465 isn't supported", "email_settings_invalid"),
             ("The port must be between", "email_settings_invalid"),
             ("Security must be 'starttls'", "email_settings_invalid"),

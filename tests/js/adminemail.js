@@ -30,8 +30,9 @@ function ok(name, cond, detail) {
 const html = process.argv[3] ? require('fs').readFileSync(process.argv[3], 'utf8') : L.readDashboard();
 const script = L.dashboardScript(html);
 const required = ['renderEmail', 'loadEmail', 'showEmailResult', 'saveEmail', 'testEmail'];
-// What showEmailResult calls, on a dashboard that has them; an older one is judged on its own.
-const names = required.concat(['showOutcome', 'paintOutcome', 'openAdvancedFor']
+// What showEmailResult calls, and the page's own errorText (#56), on a dashboard that has them;
+// an older one is judged on its own.
+const names = required.concat(['showOutcome', 'paintOutcome', 'openAdvancedFor', 'refusalCode', 'refusalMessage', 'errorText']
     .filter(n => new RegExp('function ' + n + '\\s*\\(').test(script)));
 const missing = required.filter(n => !new RegExp('function ' + n + '\\s*\\(').test(script));
 ok('this page has an Email section', missing.length === 0 && html.indexOf('id="jpfEmail"') !== -1, missing.join(','));
@@ -85,8 +86,13 @@ function makeWorld(state, opts) {
         getJSON: () => Promise.resolve(state),
         ajax: o => {
             calls.push({ url: o.url, body: o.data ? JSON.parse(o.data) : null });
+            // A refusal as the server sends it (#56): the code in X-Bonfire-Error, an English body
+            // for developers. refuse() gives [code, body]; a null code is a server too old to send one.
             const refuse = opts.refuse && opts.refuse(o.url);
-            if (refuse) return Promise.reject({ status: 400, text: () => Promise.resolve(refuse) });
+            if (refuse) {
+                return Promise.reject({ status: 400, headers: { get: h => (h === 'X-Bonfire-Error' ? refuse[0] : null) },
+                    text: () => Promise.resolve(refuse[1]) });
+            }
             if (o.url === '/plugins/profiles/admin/email/test') return Promise.resolve(Object.assign({}, state, { verified: true }));
             return Promise.resolve(state);
         }
@@ -96,10 +102,12 @@ function makeWorld(state, opts) {
     const Dashboard = { confirm: (msg, title, callback) => { confirms.push(msg); Promise.resolve().then(() => callback(true)); } };
     const document = { createElement: () => el() };
     const setStatus = (p, part, items) => { statuses[part] = items; };
-    const errorText = (err, fallback) => err && err.text ? err.text() : Promise.resolve(fallback);
-    const fn = new Function('page', 'ApiClient', 'Dashboard', 'document', 'setStatus', 'errorText',
+    // The page's own errorText is in `source`. This used to be a stand-in that showed the body,
+    // which the page stopped doing in 1.9.0.3, so a failed test "said the server's reason" here
+    // while every real one said "Couldn't save it." (#56).
+    const fn = new Function('page', 'ApiClient', 'Dashboard', 'document', 'setStatus',
         source + '\nreturn { renderEmail, loadEmail, saveEmail, testEmail };');
-    const api = fn(page, ApiClient, Dashboard, document, setStatus, errorText);
+    const api = fn(page, ApiClient, Dashboard, document, setStatus);
     return { els, api, calls, statuses, confirms, page };
 }
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
@@ -187,20 +195,43 @@ const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(
     ok('and says email is on', w.els.emailResult.textContent === 'Test sent to me@example.com. Email is on.'
        && /jpf-note-ok/.test(w.els.emailStatus.className));
 
-    w = makeWorld(untested, { refuse: u => u === '/plugins/profiles/admin/email' ? "Port 465 isn't supported." : null });
+    w = makeWorld(untested, { refuse: u => u === '/plugins/profiles/admin/email' ? ['email_settings_invalid', "Port 465 isn't supported."] : null });
     w.api.renderEmail(w.page, untested);
     w.els.emailTestTo.value = 'me@example.com';
     w.api.testEmail(w.page);
     await settle();
     ok("settings the server refused are not tested", w.calls.length === 1
-       && w.els.emailResult.textContent === "Port 465 isn't supported.");
+       && w.els.emailResult.textContent === 'Check the server, port and From address, then try again.', w.els.emailResult.textContent);
 
-    w = makeWorld(untested, { refuse: u => u === '/plugins/profiles/admin/email/test' ? "The mail server didn't accept the username or password." : null });
-    w.api.renderEmail(w.page, untested);
-    w.els.emailTestTo.value = 'me@example.com';
-    w.api.testEmail(w.page);
-    await settle();
-    ok("a failed test says the server's reason", w.els.emailResult.textContent === "The mail server didn't accept the username or password.");
+    const failTest = async (code) => {
+        const world = makeWorld(untested, { refuse: u => u === '/plugins/profiles/admin/email/test' ? [code, 'English for developers.'] : null });
+        world.api.renderEmail(world.page, untested);
+        world.els.emailTestTo.value = 'me@example.com';
+        world.api.testEmail(world.page);
+        await settle();
+        return world;
+    };
+
+    // #56: each way the send can fail, by the code the server sends for it, says that failure.
+    // Every one of these read "Couldn't save it." from 1.9.0.3 to 2.1.3.
+    const reasons = {
+        mail_login: "The mail server didn't accept the username or password. Some providers need an app password.",
+        mail_timeout: "The mail server didn't answer in time. Check the server and port.",
+        mail_unreachable: "Couldn't reach the mail server. Check the server and port.",
+        mail_starttls_required: 'The mail server wants an encrypted connection. Choose STARTTLS.',
+        mail_no_starttls: "The mail server doesn't offer STARTTLS. Choose no encryption only for a relay you trust.",
+        mail_tls_failed: 'The secure connection failed. Check the port: 587 for STARTTLS.',
+        mail_recipient_refused: 'The mail server refused that address.',
+        mail_canceled: 'The test was canceled before the email was sent. Try again.',
+        email_invalid: 'Enter a valid email address.',
+        email_send_failed: "The email couldn't be sent. Check the settings and try again."
+    };
+    for (const code of Object.keys(reasons)) {
+        w = await failTest(code);
+        ok('a failed test with ' + code + ' says so', w.els.emailResult.textContent === reasons[code], w.els.emailResult.textContent);
+    }
+
+    w = await failTest('mail_login');
     // P2-306: the reason was only on the Email section, which is not where an administrator is
     // looking. Status carries it, with a way back.
     ok("and Status says so too, with the reason and a way to the section",
@@ -208,6 +239,13 @@ const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(
        && /didn't accept the username or password/.test(w.statuses.email[0].text)
        && w.statuses.email[0].tab === 'setup' && w.statuses.email[0].anchor === 'jpfEmail',
        JSON.stringify(w.statuses.email));
+
+    // A code this page has no sentence for, or none at all, is still a failed send, never a save.
+    for (const code of ['some_future_code', null]) {
+        w = await failTest(code);
+        ok('a failed test with ' + (code || 'no code') + ' says the email wasn\'t sent, not "Couldn\'t save it."',
+           w.els.emailResult.textContent === "The email couldn't be sent. Check the settings and try again.", w.els.emailResult.textContent);
+    }
 
     console.log('\n' + pass + ' passed, ' + fails.length + ' failed');
     process.exit(fails.length ? 1 : 0);

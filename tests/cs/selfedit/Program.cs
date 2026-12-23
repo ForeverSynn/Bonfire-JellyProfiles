@@ -248,6 +248,17 @@ r = Call("UpdateOwnProfile", "{\"profileName\":\"Sib\"}", KID);
 Ok("it cannot take a sibling's name", r.status == 400, r.status + " " + r.message);
 Ok("and changes nothing", Name(kidRow) == "Kiddo" && Username(KID) == "home_Kiddo" && Untouched() == "");
 
+// Nor its own main account's, which would be two tiles of one name in one household.
+r = Call("UpdateOwnProfile", "{\"profileName\":\"Home\"}", KID);
+Ok("it cannot take its main account's name", r.status == 400 && (r.message ?? "").Contains("already exists"), r.status + " " + r.message);
+Ok("and that changes nothing", Name(kidRow) == "Kiddo" && Username(KID) == "home_Kiddo" && Untouched() == "");
+
+// Another household's account name is allowed from 2.0.1 (#46): a sign-in screen marks it.
+r = Call("UpdateOwnProfile", "{\"profileName\":\"Stranger\"}", KID);
+Ok("it can take a name that is an account outside its household", r.status == 200, r.status + " " + r.message);
+r = Call("UpdateOwnProfile", "{\"profileName\":\"Kiddo\"}", KID);
+Ok("(and back)", r.status == 200 && Name(kidRow) == "Kiddo" && Username(KID) == "home_Kiddo", r.status + " " + r.message);
+
 // The request has nowhere to say who. A hand-written one that names someone else is read
 // as a request about the caller, never about them.
 r = Call("UpdateOwnProfile", "{\"profileId\":\"" + SIBLING + "\",\"profileName\":\"Hijacked\"}", KID);
@@ -292,8 +303,12 @@ r = Call("UpdateOwnProfile", "{\"profileName\":\"\"}", KID);
 Ok("an empty name is refused", r.status == 400 && Name(kidRow) == "Kiddo", r.status + " " + r.message);
 r = Call("UpdateOwnProfile", "{\"profileName\":\"a/b\\\\c\"}", KID);
 Ok("a name with characters an account cannot have is refused", r.status == 400 && Name(kidRow) == "Kiddo", r.status + " " + r.message);
+// Another household's main account name: refused until 2.0.1 (R-1336), allowed since (#46),
+// because a sign-in screen marks the tile so it cannot sign in as that account.
 r = Call("UpdateOwnProfile", "{\"profileName\":\"away\"}", KID);
-Ok("a name that is an account's username is refused", r.status == 400 && Name(kidRow) == "Kiddo", r.status + " " + r.message);
+Ok("a name that is another household's account is allowed", r.status == 200 && Name(kidRow) == "away", r.status + " " + r.message);
+r = Call("UpdateOwnProfile", "{\"profileName\":\"Kiddo\"}", KID);
+Ok("(and back)", r.status == 200 && Name(kidRow) == "Kiddo", r.status + " " + r.message);
 
 // ── ST-11: /update ───────────────────────────────────────────────────────────
 Console.WriteLine();
@@ -365,6 +380,84 @@ Ok("setup: the profile's PIN is locked by wrong guesses", !BudgetOpen());
 r = Call("UpdateProfile", "{\"profileId\":\"" + KID + "\",\"profileName\":\"Kiddo\",\"masterPin\":\"" + PIN + "\",\"pin\":\"9999\"}", MAIN);
 Ok("the main account sets it a new PIN", r.status == 200, r.status + " " + r.message);
 Ok("and the lock is gone", BudgetOpen());
+
+// ── A profile already named like its main account ────────────────────────────
+// 2.0.1 refuses a new profile named like its main account. One that already is (named
+// before the rule, or an adopted account) must still save everything else with its name
+// unchanged: the rule ran on every save, so it could not be edited until renamed.
+Console.WriteLine();
+Set(kidRow, "ProfileName", "Home");
+r = Call("UpdateOwnProfile", "{\"profileName\":\"Home\",\"avatarColor\":\"#22C55E\"}", KID);
+Ok("a profile already named like its main account saves its own colour", r.status == 200, r.status + " " + r.message);
+r = Call("UpdateProfile", "{\"profileId\":\"" + KID + "\",\"profileName\":\"Home\",\"masterPin\":\"" + PIN + "\",\"pin\":\"8888\"}", MAIN);
+Ok("and its main account can still set it a PIN", r.status == 200, r.status + " " + r.message);
+Set(kidRow, "ProfileName", "Kiddo");
+r = Call("UpdateProfile", "{\"profileId\":\"" + KID + "\",\"profileName\":\"Home\",\"masterPin\":\"" + PIN + "\"}", MAIN);
+Ok("but renaming one to its main account's name is still refused", r.status == 400 && Name(kidRow) == "Kiddo", r.status + " " + r.message);
+
+// ── #50: POST /me/pin, a profile changes its own PIN ─────────────────────────
+// The kid's PIN is 8888 from the section above. What the route may change is exactly the
+// caller's PinHash; everything else of every account is compared as before.
+Console.WriteLine();
+Console.WriteLine("── POST /me/pin, as the profile (#50) ───────────────────────────");
+{
+    bool PinIs(object row, string pin) => hasher.GetMethod("Verify").Invoke(null, new object[] { pin, Row(row, "PinHash") }).ToString() == "Match";
+    string NoPin(string rest) => System.Text.RegularExpressions.Regex.Replace(rest, "^pin=\\S*", "pin=");
+    restKid = Rest(KID, kidRow);
+    string OnlyKidPin() =>
+        NoPin(Rest(KID, kidRow)) == NoPin(restKid) && Rest(SIBLING, sibRow) == restSib && Rest(MAIN, mainRow) == restMain
+        && Rest(OTHER_KID, otherKidRow) == restOtherKid && Rest(OTHER_MAIN, otherMainRow) == restOtherMain ? "" : "CHANGED";
+    Ok("setup: the profile's PIN is 8888", PinIs(kidRow, "8888"));
+
+    r = Call("ChangeOwnPin", "{\"currentPin\":\"8888\",\"newPin\":\"4321\"}", KID);
+    Ok("a profile changes its own PIN, with no main PIN", r.status == 200, r.status + " " + r.message);
+    Ok("the new PIN opens it and the old one does not", PinIs(kidRow, "4321") && !PinIs(kidRow, "8888"));
+    Ok("nothing else of the household changed", OnlyKidPin() == "", OnlyKidPin());
+
+    var hashNow = Row(kidRow, "PinHash");
+    r = Call("ChangeOwnPin", "{\"currentPin\":\"0000\",\"newPin\":\"1111\"}", KID);
+    Ok("a wrong current PIN is refused as a wrong PIN", r.status == 400 && (r.message ?? "").StartsWith("Invalid PIN"), r.status + " " + r.message);
+    Ok("and changes nothing", Equals(Row(kidRow, "PinHash"), hashNow));
+    r = Call("ChangeOwnPin", "{\"newPin\":\"1111\"}", KID);
+    Ok("no current PIN is refused", r.status == 400 && Equals(Row(kidRow, "PinHash"), hashNow), r.status + " " + r.message);
+
+    foreach (var bad in new[] { "12", "123456789", "12a4", "" })
+    {
+        r = Call("ChangeOwnPin", "{\"currentPin\":\"4321\",\"newPin\":\"" + bad + "\"}", KID);
+        Ok("a new PIN of \"" + bad + "\" is refused as malformed", r.status == 400 && (r.message ?? "").StartsWith("PIN code must be")
+            && Equals(Row(kidRow, "PinHash"), hashNow), r.status + " " + r.message);
+    }
+    r = Call("ChangeOwnPin", "{\"currentPin\":\"4321\"}", KID);
+    Ok("so is none, which would otherwise take the PIN off", r.status == 400 && PinIs(kidRow, "4321"), r.status + " " + r.message);
+
+    // Nowhere to say who: a body naming the sibling or the main account changes the caller.
+    r = Call("ChangeOwnPin", "{\"profileId\":\"" + MAIN + "\",\"profileUserId\":\"" + SIBLING + "\",\"currentPin\":\"4321\",\"newPin\":\"2468\"}", KID);
+    Ok("naming another account in the body changes the caller's PIN, not theirs", r.status == 200 && PinIs(kidRow, "2468") && PinIs(mainRow, PIN),
+        r.status + " " + r.message);
+    Ok("and nothing else", OnlyKidPin() == "", OnlyKidPin());
+
+    // Who may call.
+    r = Call("ChangeOwnPin", "{\"currentPin\":\"" + PIN + "\",\"newPin\":\"9753\"}", null);
+    Ok("no token is refused", r.status == 401, r.status + " " + r.message);
+    r = Call("ChangeOwnPin", "{\"currentPin\":\"" + PIN + "\",\"newPin\":\"9753\"}", MAIN);
+    Ok("a main account is refused (it has /update and /account)", r.status == 401 && PinIs(mainRow, PIN), r.status + " " + r.message);
+    r = Call("ChangeOwnPin", "{\"currentPin\":\"1\",\"newPin\":\"9753\"}", STRANGER);
+    Ok("an account in no household is refused", r.status == 401, r.status + " " + r.message);
+    r = Call("ChangeOwnPin", "{\"currentPin\":\"\",\"newPin\":\"9753\"}", SIBLING);
+    Ok("a profile with no PIN cannot give itself one here", r.status == 400 && string.IsNullOrEmpty((string)Row(sibRow, "PinHash")), r.status + " " + r.message);
+    Ok("none of those changed anything", OnlyKidPin() == "" && PinIs(kidRow, "2468"), OnlyKidPin());
+
+    // Guesses are counted with the switcher's: this is not a second, unthrottled door.
+    var limitedAt = -1;
+    for (int i = 0; i < 30 && limitedAt < 0; i++)
+    {
+        r = Call("ChangeOwnPin", "{\"currentPin\":\"" + (1000 + i) + "\",\"newPin\":\"1357\"}", KID);
+        if (r.status == 429) limitedAt = i;
+    }
+    Ok("wrong guesses run into the PIN limit", limitedAt > 0, "429 after " + limitedAt);
+    r = Call("ChangeOwnPin", "{\"currentPin\":\"2468\",\"newPin\":\"1357\"}", KID);
+    Ok("and once limited, even the right PIN waits", r.status == 429 && PinIs(kidRow, "2468"), r.status + " " + r.message);
+}
 
 try { Directory.Delete(tempDir, true); } catch { }
 Console.WriteLine();

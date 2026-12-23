@@ -280,6 +280,33 @@ foreach (var (text, code) in new[]
     Ok("\"" + text[..Math.Min(40, text.Length)] + "…\" is " + code, For(400, text) == code, For(400, text));
 }
 
+// #56: a failed test email is a 400 carrying Mailer.Describe's sentence, and the dashboard says
+// a refusal by its code. None of those sentences had a rule, so every one was invalid_request
+// and the dashboard said "Couldn't save it." Runs the real Describe on each kind of failure the
+// sender can throw, and wants the code for that failure, one by one.
+{
+    var describe = asm.GetType("Jellyfin.Profiles.Mail.Mailer", true)
+        .GetMethod("Describe", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static);
+    string Code(Exception ex) => For(400, (string)describe.Invoke(null, new object[] { ex }));
+    foreach (var (name, ex, code) in new (string, Exception, string)[]
+    {
+        ("a timeout", new TimeoutException(), "mail_timeout"),
+        ("a dropped request", new OperationCanceledException(), "mail_canceled"),
+        ("no STARTTLS on offer", new System.Net.Mail.SmtpException("Server does not support secure connections."), "mail_no_starttls"),
+        ("a refused recipient", new System.Net.Mail.SmtpFailedRecipientException(System.Net.Mail.SmtpStatusCode.MailboxUnavailable, "x@example.com"), "mail_recipient_refused"),
+        ("STARTTLS required", new System.Net.Mail.SmtpException(System.Net.Mail.SmtpStatusCode.MustIssueStartTlsFirst, "5.7.0 Must issue a STARTTLS command first"), "mail_starttls_required"),
+        ("a refused login", new System.Net.Mail.SmtpException((System.Net.Mail.SmtpStatusCode)535, "5.7.8 Username and Password not accepted"), "mail_login"),
+        ("an unreachable server", new System.Net.Mail.SmtpException("Failure sending mail.", new System.Net.Sockets.SocketException(10061)), "mail_unreachable"),
+        ("a failed TLS handshake", new System.Net.Mail.SmtpException("Failure sending mail.", new System.Security.Authentication.AuthenticationException("handshake")), "mail_tls_failed"),
+        ("a malformed address", new FormatException(), "email_invalid"),
+        ("anything else", new System.Net.Mail.SmtpException(System.Net.Mail.SmtpStatusCode.TransactionFailed, "554 rejected"), "email_send_failed"),
+    })
+    {
+        var got = Code(ex);
+        Ok("a test email that fails with " + name + " is " + code + ", not invalid_request", got == code, got);
+    }
+}
+
 // r2-07-05: a message that echoes a name somebody chose is coded by its sentence, not by the
 // name. Each echoing message is built with every other rule's text as the name, one at a time.
 foreach (var (template, code) in new[]
@@ -377,6 +404,8 @@ if (info != null)
         "Name", "Version", "ApiVersion", "Disabled", "Features",
         "Features.ClientPinLogin", "Features.ClientProfileList", "Features.SkipQuickConnectOnKnownDevices",
         "Features.ProfileThemes", "Features.ProxyClients",
+        // Whether an app may dress its own controls in the profile's theme (2.0.1).
+        "Features.ClientThemes",
         // A server-wide setting, so a client knows to ask for a main PIN to be set.
         "Features.RequireMainPin",
         // Whether the server can send mail, and whether a forgotten main PIN can be reset
